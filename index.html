@@ -117,6 +117,7 @@
   <!-- Hidden File Inputs -->
   <input type="file" id="file-input" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" class="hidden" />
   <input type="file" id="settings-input" accept=".json,application/json" class="hidden" />
+  <input type="file" id="asset-package-input" accept=".json,application/json" class="hidden" />
 
   <!-- Drag-and-Drop Overlay -->
   <div id="drop-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md transition-opacity duration-200 pointer-events-none">
@@ -486,6 +487,12 @@
           </svg>
           <span>Upload .GLB / .GLTF Vessel</span>
         </button>
+        <button id="asset-workshop-btn" type="button" class="w-full rounded-xl border border-cyan-300/30 bg-cyan-500/10 px-4 py-2 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/20">
+          Open Asset Workshop
+        </button>
+        <button id="asset-package-import-btn" type="button" class="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:bg-white/10">
+          Import Asset Package
+        </button>
 
         <div class="grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-slate-900/60 p-2 text-center">
           <div>
@@ -777,6 +784,7 @@
       createOceanNodeMaterial,
       createPostNodeMaterial,
     } from './webgpu-materials.js';
+    import { normalizeAssetDefinition } from './asset-schema.js';
 
     const THREE = Object.assign({}, THREECore, {
       OrbitControls,
@@ -4944,6 +4952,8 @@
       dom.modelSubtitle.textContent = `${labelName} • ${clipCount} Anim${clipCount === 1 ? '' : 's'}`;
 
       setupAnimationMixer(activeModel, animationClips || []);
+      activeAssetAnimationRole = '';
+      assetAnimationOverrideTimer = 0;
     }
 
     function setupAnimationMixer(rootObject, animationClips) {
@@ -5028,6 +5038,110 @@
       gltfLoader.setDRACOLoader(dracoLoader);
     }
 
+    let assetEditorWindow = null;
+    let currentAssetDefinition = null;
+    let activeAssetAnimationRole = '';
+    let assetAnimationOverrideTimer = 0;
+    document.getElementById('asset-workshop-btn').addEventListener('click', () => {
+      const editorUrl = new URL('./asset-editor.html', document.baseURI).href;
+      assetEditorWindow = window.open(editorUrl, 'shipwreck-asset-workshop', 'width=1280,height=900,resizable=yes,scrollbars=yes');
+      if (!assetEditorWindow) showToast('Allow popups to open the Asset Workshop.');
+    });
+
+    function loadWorkshopAsset(normalizedDefinition, modelBuffer) {
+      if (!gltfLoader) {
+        showToast('GLTFLoader addon is unavailable in this environment.');
+        return;
+      }
+      const requestId = ++shipLoadGeneration;
+      dom.modelSubtitle.textContent = `Loading ${normalizedDefinition.name}...`;
+      gltfLoader.parse(
+        modelBuffer,
+        document.baseURI,
+        (gltf) => {
+          if (requestId !== shipLoadGeneration) {
+            disposeObject(gltf.scene);
+            return;
+          }
+          currentAssetDefinition = normalizedDefinition;
+          gameState.maxHealth = normalizedDefinition.stats.hitPoints;
+          gameState.health = gameState.maxHealth;
+          gameState.over = false;
+          dom.gameOverOverlay.classList.add('hidden');
+          dom.gameOverOverlay.classList.remove('flex');
+          mountShipModel(gltf.scene, gltf.animations, normalizedDefinition.name, false);
+          updateGameHud(true);
+          fireAssetTriggers('spawn_in');
+          showToast(`Applied "${normalizedDefinition.name}" from Asset Workshop.`);
+        },
+        (error) => {
+          console.error('Unable to parse the workshop asset:', error);
+          showToast('Could not parse the workshop model.');
+        }
+      );
+    }
+
+    window.addEventListener('message', (event) => {
+      if (!assetEditorWindow || event.source !== assetEditorWindow) return;
+      if (window.location.protocol !== 'file:' && event.origin !== window.location.origin) return;
+      const message = event.data;
+      if (!message || message.type !== 'shipwreck-asset-apply') return;
+      let normalizedDefinition;
+      try {
+        normalizedDefinition = normalizeAssetDefinition(message.assetDefinition);
+        if (!(message.modelBuffer instanceof ArrayBuffer)
+          || message.modelBuffer.byteLength < 12
+          || message.modelBuffer.byteLength > 100 * 1024 * 1024) {
+          throw new Error('The editor did not provide a valid model file under 100 MB.');
+        }
+        const header = new Uint8Array(message.modelBuffer, 0, 4);
+        if (header[0] !== 0x67 || header[1] !== 0x6c || header[2] !== 0x54 || header[3] !== 0x46
+          || new DataView(message.modelBuffer).getUint32(4, true) !== 2) {
+          throw new Error('The editor model must be a binary glTF 2.0 file.');
+        }
+      } catch (error) {
+        showToast(`Could not apply asset: ${error.message || 'invalid asset package.'}`);
+        return;
+      }
+      loadWorkshopAsset(normalizedDefinition, message.modelBuffer);
+    });
+
+    const assetPackageInput = document.getElementById('asset-package-input');
+    document.getElementById('asset-package-import-btn').addEventListener('click', () => assetPackageInput.click());
+    assetPackageInput.addEventListener('change', async (event) => {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      try {
+        if (file.size > 140 * 1024 * 1024) throw new Error('Asset packages must be 140 MB or smaller.');
+        const assetPackage = JSON.parse(await file.text());
+        if (!assetPackage || assetPackage.format !== 'shipwreck-asset-package' || assetPackage.version !== 1) {
+          throw new Error('This is not a supported ShipWreck asset package.');
+        }
+        const normalizedDefinition = normalizeAssetDefinition(assetPackage.assetDefinition);
+        if (!assetPackage.model || assetPackage.model.encoding !== 'base64'
+          || typeof assetPackage.model.data !== 'string'
+          || assetPackage.model.data.length > Math.ceil(100 * 1024 * 1024 * 4 / 3) + 8) {
+          throw new Error('The package must contain a GLB model no larger than 100 MB.');
+        }
+        const binary = atob(assetPackage.model.data);
+        if (binary.length < 12 || binary.length > 100 * 1024 * 1024) {
+          throw new Error('The package model must be a valid GLB under 100 MB.');
+        }
+        const modelBuffer = new ArrayBuffer(binary.length);
+        const modelBytes = new Uint8Array(modelBuffer);
+        for (let index = 0; index < binary.length; index += 1) modelBytes[index] = binary.charCodeAt(index);
+        const header = new DataView(modelBuffer);
+        if (modelBytes[0] !== 0x67 || modelBytes[1] !== 0x6c || modelBytes[2] !== 0x54 || modelBytes[3] !== 0x46
+          || header.getUint32(4, true) !== 2) {
+          throw new Error('The package model must be a binary glTF 2.0 file.');
+        }
+        loadWorkshopAsset(normalizedDefinition, modelBuffer);
+      } catch (error) {
+        showToast(`Could not import asset package: ${error.message || 'invalid package.'}`);
+      }
+    });
+
     function loadShipFromFile(file) {
       if (!file) return;
       if (!gltfLoader) {
@@ -5051,7 +5165,11 @@
             disposeObject(gltf.scene);
             return;
           }
+          currentAssetDefinition = null;
+          gameState.maxHealth = 100;
+          gameState.health = Math.min(gameState.health, gameState.maxHealth);
           mountShipModel(gltf.scene, gltf.animations, file.name, false);
+          updateGameHud(true);
           showToast(`Loaded "${file.name}" • Auto-fitted to waterline & wake.`);
         },
         undefined,
@@ -9433,6 +9551,57 @@
       gameState.cannonballs.push({ mesh, velocity, owner, damage, life: 4.4 });
     }
 
+    function findAssetNode(nodePath) {
+      if (!activeModel) return null;
+      if (!nodePath || nodePath === 'root') return activeModel;
+      let node = activeModel;
+      for (const indexText of nodePath.split('/').slice(1)) {
+        const index = Number(indexText);
+        if (!Number.isInteger(index) || !node.children[index]) return null;
+        node = node.children[index];
+      }
+      return node;
+    }
+
+    function fireConfiguredHardpoints() {
+      if (!currentAssetDefinition || !currentAssetDefinition.hardpoints.length || !activeModel) return false;
+      const hardpoints = currentAssetDefinition.hardpoints.filter((hardpoint) => hardpoint.entity === 'shell');
+      if (!hardpoints.length) return false;
+      activeModel.updateMatrixWorld(true);
+      let firedCount = 0;
+      for (const hardpoint of hardpoints) {
+        const node = findAssetNode(hardpoint.nodePath);
+        if (!node) continue;
+        const origin = node.localToWorld(new THREE.Vector3(
+          hardpoint.position.x,
+          hardpoint.position.y,
+          hardpoint.position.z
+        ));
+        const direction = new THREE.Vector3(
+          hardpoint.direction.x,
+          hardpoint.direction.y,
+          hardpoint.direction.z
+        ).transformDirection(node.matrixWorld);
+        spawnGameCannonball(
+          origin,
+          direction,
+          hardpoint.velocity,
+          'player',
+          hardpoint.impactRating,
+          hardpoint.spread,
+          0
+        );
+        fireAssetTriggers('spawn_entity', { entity: 'shell' });
+        firedCount++;
+      }
+      if (!firedCount) {
+        showToast('No shell hardpoint is attached to a valid model node.');
+        return true;
+      }
+      fireAssetTriggers('shot');
+      return true;
+    }
+
     function firePlayerBroadside(silent = false) {
       if (gameState.over || gameState.fireCooldown > 0) return;
       if (gameState.vehicleType === 'foot') {
@@ -9458,6 +9627,18 @@
         if (distance < targetDistance) {
           target = enemy;
           targetDistance = distance;
+        }
+      }
+
+      if (currentAssetDefinition && currentAssetDefinition.hardpoints.some((hardpoint) => hardpoint.entity === 'shell')) {
+        fireAssetTriggers('shoot');
+        if (fireConfiguredHardpoints()) {
+          const cooldown = Math.min(...currentAssetDefinition.hardpoints
+            .filter((hardpoint) => hardpoint.entity === 'shell')
+            .map((hardpoint) => hardpoint.cooldown));
+          gameState.fireCooldown = Math.max(0.1, cooldown);
+          if (!silent) showToast(target ? `Configured hardpoints fired at ${target.name}.` : 'Configured hardpoints fired.');
+          return;
         }
       }
 
@@ -9533,7 +9714,69 @@
       gameState.gold -= 25;
       gameState.health = Math.min(gameState.maxHealth, gameState.health + 42);
       updateGameHud(true);
+      fireAssetTriggers('repair');
       showToast('Hull patched at sea. +42 hull.');
+    }
+
+    function playAssetAnimation(role, lockSeconds = 0, forceRestart = false) {
+      if (!currentAssetDefinition) return;
+      const animationName = currentAssetDefinition.animations[role];
+      const clipIndex = clips.findIndex((clip) => clip.name === animationName);
+      if (clipIndex < 0) return;
+      if (activeAssetAnimationRole !== role || forceRestart) {
+        state.selectedClipIndex = String(clipIndex);
+        state.isPlaying = true;
+        activateSelectedClips(true);
+        updatePlayPauseUI();
+      }
+      activeAssetAnimationRole = role;
+      assetAnimationOverrideTimer = Math.max(assetAnimationOverrideTimer, lockSeconds);
+    }
+
+    function playNamedAssetAnimation(animationName) {
+      const clipIndex = clips.findIndex((clip) => clip.name === animationName);
+      if (clipIndex < 0) return;
+      state.selectedClipIndex = String(clipIndex);
+      state.isPlaying = true;
+      activateSelectedClips(true);
+      updatePlayPauseUI();
+      activeAssetAnimationRole = '';
+      assetAnimationOverrideTimer = 0.8;
+    }
+
+    function updateAssetAnimationForMotion(dt) {
+      if (!currentAssetDefinition) return;
+      if (assetAnimationOverrideTimer > 0) {
+        assetAnimationOverrideTimer = Math.max(0, assetAnimationOverrideTimer - dt);
+        return;
+      }
+      const isMoving = gameState.vehicleType !== 'foot' && Math.abs(state.shipSpeedKnots) > 0.25;
+      const desiredRole = isMoving ? 'move' : 'idle';
+      if (currentAssetDefinition.animations[desiredRole]) {
+        playAssetAnimation(desiredRole);
+      }
+    }
+
+    function fireAssetTriggers(eventName, context = {}) {
+      if (!currentAssetDefinition) return;
+      if (eventName === 'spawn_in') playAssetAnimation('idle', 0, true);
+      if (eventName === 'shoot') playAssetAnimation('shoot', 0.9, true);
+      if (eventName === 'hit') playAssetAnimation('damaged', 0.7, true);
+      for (const trigger of currentAssetDefinition.triggers) {
+        if (trigger.event !== eventName || (trigger.partId && trigger.partId !== context.partId)) continue;
+        if (trigger.action === 'message') {
+          if (trigger.message) showToast(trigger.message);
+        } else if (trigger.action === 'repair') {
+          gameState.health = Math.min(gameState.maxHealth, gameState.health + trigger.amount);
+          updateGameHud(true);
+        } else if (trigger.action === 'play_animation') {
+          playNamedAssetAnimation(trigger.animation);
+        } else if (trigger.action === 'spawn_entity' && trigger.entity === 'shell') {
+          const origin = new THREE.Vector3(state.shipX, state.waterlineOffset + state.shipHeaveY + 2.6, state.shipZ);
+          const direction = new THREE.Vector3(Math.sin(state.shipHeadingRad), 0, Math.cos(state.shipHeadingRad));
+          spawnGameCannonball(origin, direction, trigger.velocity, 'player', trigger.amount, 0.02);
+        }
+      }
     }
 
     function upgradePlayerCannons() {
@@ -9551,10 +9794,15 @@
 
     function damagePlayerHull(amount) {
       if (gameState.over) return;
-      gameState.health = Math.max(0, gameState.health - amount);
+      const armorRating = currentAssetDefinition ? currentAssetDefinition.stats.armorRating : 0;
+      const appliedDamage = amount * (1 - Math.min(armorRating, 100) / 200);
+      gameState.health = Math.max(0, gameState.health - appliedDamage);
+      fireAssetTriggers('hit', { amount: appliedDamage });
+      if (armorRating > 0 && amount >= armorRating) fireAssetTriggers('armor_punctured', { amount });
       updateGameHud(true);
       if (gameState.health <= 0) {
         gameState.over = true;
+        fireAssetTriggers('die');
         dom.gameOverSummary.textContent = `You sank ${gameState.sunk} raiders and collected ${gameState.gold} gold.`;
         dom.gameOverOverlay.classList.remove('hidden');
         dom.gameOverOverlay.classList.add('flex');
@@ -9680,6 +9928,7 @@
     function updateGameCombat(dt) {
       gameState.fireCooldown = Math.max(0, gameState.fireCooldown - dt);
       gameState.hudTimer += dt;
+      updateAssetAnimationForMotion(dt);
       updateSurvival(dt);
       if (gameState.vehicleType === 'foot') {
         updateGameHud(false);

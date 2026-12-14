@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ShipWreck Asset Workshop</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 14px/1.4 system-ui, sans-serif;
+      background: #07111f;
+      color: #e2e8f0;
+      --panel: #111d2d;
+      --line: #2b3c52;
+      --accent: #38bdf8;
+      --muted: #91a1b7;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 760px; min-height: 100vh; }
+    button, input, select, textarea { font: inherit; }
+    button {
+      border: 1px solid var(--line); border-radius: 7px; background: #17283d;
+      color: #e2e8f0; padding: 7px 10px; cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); background: #1c344b; }
+    button:disabled { cursor: not-allowed; opacity: .5; }
+    input, select, textarea {
+      width: 100%; border: 1px solid var(--line); border-radius: 6px;
+      background: #081321; color: #e2e8f0; padding: 7px;
+    }
+    input[type="checkbox"] { width: auto; }
+    input[type="range"] { padding: 0; }
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 16px; border-bottom: 1px solid var(--line); background: #0b1726;
+      position: sticky; top: 0; z-index: 3;
+    }
+    h1 { font-size: 18px; margin: 0; }
+    h2 { font-size: 13px; letter-spacing: .07em; text-transform: uppercase; margin: 0 0 10px; color: #bae6fd; }
+    p { margin: 6px 0; color: var(--muted); font-size: 12px; }
+    .toolbar, .row { display: flex; gap: 8px; align-items: center; }
+    .toolbar { flex-wrap: wrap; justify-content: flex-end; }
+    main { display: grid; grid-template-columns: minmax(330px, .85fr) minmax(420px, 1.15fr); gap: 12px; padding: 12px; }
+    .column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .panel { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+    #preview-canvas { display: block; width: 100%; height: 320px; border-radius: 7px; background: #091626; }
+    #model-tree { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; padding: 5px; }
+    .tree-row { display: block; width: 100%; text-align: left; margin: 2px 0; padding: 4px 7px; border-color: transparent; background: transparent; }
+    .tree-row.selected { border-color: #0ea5e9; background: #0c3148; }
+    .grid-2, .grid-3, .grid-4 { display: grid; gap: 8px; }
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    label { display: flex; flex-direction: column; gap: 4px; color: #b8c5d6; font-size: 11px; }
+    .check { flex-direction: row; align-items: center; min-height: 32px; }
+    .list { display: flex; flex-direction: column; gap: 5px; margin: 8px 0; max-height: 150px; overflow: auto; }
+    .list-item { display: flex; gap: 6px; align-items: center; }
+    .list-item button:first-child { flex: 1; text-align: left; }
+    .list-item button.active { border-color: var(--accent); background: #0c3148; }
+    .subpanel { padding: 9px; margin-top: 9px; border: 1px solid #26384d; border-radius: 8px; }
+    .subpanel h3 { margin: 0 0 8px; color: #cbd5e1; font-size: 12px; }
+    .hint { color: var(--muted); font-size: 11px; }
+    #status { min-height: 18px; color: #7dd3fc; font-size: 12px; }
+    #rule-json { min-height: 180px; resize: vertical; font: 12px/1.45 ui-monospace, monospace; }
+    .warning { color: #fbbf24; }
+    .primary { background: #075985; border-color: #0ea5e9; }
+    @media (max-width: 920px) {
+      body { min-width: 360px; }
+      header { align-items: flex-start; flex-direction: column; }
+      .toolbar { justify-content: flex-start; }
+      main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ShipWreck Asset Workshop</h1>
+      <p>Author a game asset package. Numeric armor and impact values are fictional arcade ratings, not real-world measurements.</p>
+    </div>
+    <div class="toolbar">
+      <input id="model-file" type="file" accept=".glb,model/gltf-binary" hidden />
+      <input id="package-file" type="file" accept=".json,application/json" hidden />
+      <button id="load-model">Load GLB</button>
+      <button id="load-package">Open Package</button>
+      <button id="export-package">Export Package</button>
+      <button id="apply-game" class="primary">Apply to Game</button>
+      <button id="close-window">Close</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="column">
+      <section class="panel">
+        <h2>Preview</h2>
+        <canvas id="preview-canvas"></canvas>
+        <div class="row" style="margin-top:8px">
+          <label style="flex:1">Preview animation<select id="preview-animation"></select></label>
+          <button id="play-animation">Play</button>
+          <button id="stop-animation">Stop</button>
+        </div>
+        <p id="status">Load a self-contained .glb to begin.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Model parts</h2>
+        <p>Select a node, then add or update its authored damage/collision properties.</p>
+        <div id="model-tree"></div>
+        <div class="subpanel">
+          <h3 id="part-heading">Selected part</h3>
+          <div class="grid-2">
+            <label>Name<input id="part-name" maxlength="80" /></label>
+            <label>Part HP<input id="part-hp" type="number" min="1" max="100000" step="1" value="100" /></label>
+            <label>Armor score<input id="part-armor" type="number" min="0" max="100" step="1" value="0" /></label>
+            <label>Collision radius (model units)<input id="part-radius" type="number" min="0.05" max="100" step="0.05" value="1" /></label>
+            <label class="check"><input id="part-breakable" type="checkbox" checked /> Breakable</label>
+            <label class="check"><input id="part-reveal" type="checkbox" /> Reveal inner parts when broken</label>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button id="save-part">Add / Update Part</button>
+            <button id="remove-part">Remove Part</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Hull and movement profile</h2>
+        <div class="grid-2">
+          <label>Asset name<input id="asset-name" maxlength="80" value="Custom Vessel" /></label>
+          <label>Movement mode<select id="physics-mode"><option value="water">Water</option><option value="land">Land</option><option value="air">Air</option><option value="space">Space</option></select></label>
+          <label>Total HP<input id="asset-hp" type="number" min="1" max="100000" value="100" /></label>
+          <label>Total armor score<input id="asset-armor" type="number" min="0" max="100" value="0" /></label>
+          <label>Mass (game units)<input id="physics-mass" type="number" min="1" max="10000000" value="1000" /></label>
+          <label>Drag coefficient<input id="physics-drag" type="number" min="0" max="10" step="0.01" value="0.08" /></label>
+          <label>Lift coefficient<input id="physics-lift" type="number" min="0" max="10" step="0.01" value="0" /></label>
+          <label>Buoyancy coefficient<input id="physics-buoyancy" type="number" min="0" max="10" step="0.01" value="1" /></label>
+          <label>Running gear<select id="running-gear"><option value="none">None</option><option value="wheels">Wheels</option><option value="treads">Treads</option></select></label>
+          <label>Wheel count<input id="wheel-count" type="number" min="0" max="32" value="0" /></label>
+          <label>Tread count<input id="tread-count" type="number" min="0" max="8" value="0" /></label>
+          <label>Suspension spring<input id="suspension-spring" type="number" min="0" max="1000" step="0.1" value="24" /></label>
+          <label>Suspension damping<input id="suspension-damping" type="number" min="0" max="100" step="0.1" value="4" /></label>
+          <label>Suspension travel (game units)<input id="suspension-travel" type="number" min="0" max="10" step="0.05" value="0.4" /></label>
+        </div>
+        <p class="hint">These fields are saved as asset tuning data. The current game only applies total HP and arcade armor; detailed vehicle physics/breakage needs runtime systems.</p>
+      </section>
+    </div>
+
+    <div class="column">
+      <section class="panel">
+        <h2>Hardpoints and spawn positions</h2>
+        <div class="row"><button id="add-hardpoint">Add hardpoint</button><button id="delete-hardpoint">Delete selected</button></div>
+        <div id="hardpoint-list" class="list"></div>
+        <div class="grid-3">
+          <label>Name<input id="hp-name" maxlength="80" /></label>
+          <label>Entity<select id="hp-entity"></select></label>
+          <label>Attach to node path<input id="hp-node" placeholder="root/0/1" /></label>
+          <label>Position X (local model units)<input id="hp-x" type="number" step="0.1" /></label>
+          <label>Position Y (local model units)<input id="hp-y" type="number" step="0.1" /></label>
+          <label>Position Z (local model units)<input id="hp-z" type="number" step="0.1" /></label>
+          <label>Direction X<input id="hp-dx" type="number" step="0.05" /></label>
+          <label>Direction Y<input id="hp-dy" type="number" step="0.05" /></label>
+          <label>Direction Z<input id="hp-dz" type="number" step="0.05" /></label>
+          <label>Velocity (game units/s)<input id="hp-velocity" type="number" min="0" max="120" step="0.5" /></label>
+          <label>Impact score<input id="hp-impact" type="number" min="0" max="100" step="1" /></label>
+          <label>Cooldown (s)<input id="hp-cooldown" type="number" min="0.1" max="30" step="0.05" /></label>
+          <label>Spread (radians)<input id="hp-spread" type="number" min="0" max="1" step="0.005" /></label>
+        </div>
+        <p class="hint">Positions use the selected node's local model units; velocity and impact use game-scale values.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Animation bindings</h2>
+        <div class="grid-2">
+          <label>Idle<select id="anim-idle"></select></label>
+          <label>Move<select id="anim-move"></select></label>
+          <label>Shoot<select id="anim-shoot"></select></label>
+          <label>Damaged<select id="anim-damaged"></select></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Munition profiles</h2>
+        <div class="row"><button id="add-munition">Add profile</button><button id="delete-munition">Delete selected</button></div>
+        <div id="munition-list" class="list"></div>
+        <div class="grid-3">
+          <label>Name<input id="munition-name" maxlength="80" /></label>
+          <label>Entity type<select id="munition-entity"></select></label>
+          <label>Velocity<input id="munition-velocity" type="number" min="0" max="120" step="0.5" /></label>
+          <label>Impact score<input id="munition-impact" type="number" min="0" max="100" step="1" /></label>
+          <label>Blast radius (game units)<input id="munition-radius" type="number" min="0" max="100" step="0.1" /></label>
+          <label>Lifetime (s)<input id="munition-life" type="number" min="0.1" max="60" step="0.1" /></label>
+          <label>Homing strength (0-1)<input id="munition-homing" type="number" min="0" max="1" step="0.01" /></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Triggers and safe rule editor</h2>
+        <div class="grid-2">
+          <label>Event<select id="trigger-event"></select></label>
+          <label>Action<select id="trigger-action"></select></label>
+          <label>Part ID (optional)<input id="trigger-part" placeholder="Part ID" /></label>
+          <label>Amount<input id="trigger-amount" type="number" min="0" max="1000" value="10" /></label>
+          <label>Message<input id="trigger-message" maxlength="140" /></label>
+          <label>Animation name<input id="trigger-animation" maxlength="100" /></label>
+          <label>Spawn entity<select id="trigger-entity"></select></label>
+          <label>Spawn velocity<input id="trigger-velocity" type="number" min="0" max="120" value="42" /></label>
+        </div>
+        <div class="row" style="margin-top:8px"><button id="add-trigger">Add trigger</button><button id="delete-trigger">Delete selected</button></div>
+        <div id="trigger-list" class="list"></div>
+        <label>Manual trigger JSON<textarea id="rule-json" spellcheck="false"></textarea></label>
+        <div class="row" style="margin-top:8px"><button id="apply-rules">Validate and apply JSON</button><span class="hint">Validated data only; arbitrary JavaScript is never executed.</span></div>
+      </section>
+
+      <section class="panel">
+        <h2>Arcade armor check</h2>
+        <div class="grid-3">
+          <label>Armor score<input id="calc-armor" type="number" min="0" max="100" value="0" /></label>
+          <label>Impact score<input id="calc-impact" type="number" min="0" max="100" value="26" /></label>
+          <label>Impact angle<input id="calc-angle" type="number" min="0" max="85" value="0" /></label>
+        </div>
+        <p id="armor-result" class="warning">Fictional gameplay ratings only — not a real-world penetration calculator.</p>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="./asset-editor.js"></script>
+</body>
+</html>

@@ -35,6 +35,14 @@ The previous manual WebRTC flow remains under **Advanced: manual peer invite** f
 
 Raider waves, enemy health, salvage, and upgrades still run locally on each player's game; the Main Room relays presence and interactions, not a fully authoritative co-op campaign. Sparring hits and Echo Relay sequence progress are shared crew interactions.
 
+## Ship asset workshop
+
+Open **Asset Workshop** from the vessel upload panel to inspect a GLB hierarchy and author a reusable `.shipwreck.json` package. The editor supports hull stats, part metadata, node-attached shell hardpoints, animation bindings, fictional munition profiles, trigger rules, movement tuning, and a gameplay-only armor comparison. Packages embed the GLB as base64 and are limited to 100 MB of model data; import and export are local to the browser. If the browser isolates local-file tabs and cannot message the game directly, **Apply to Game** exports the package; load it in the game with **Import Asset Package**. Trigger rules are validated data and never execute arbitrary JavaScript.
+
+Applying a package loads its model into the game, uses its HP and arcade armor rating, fires configured shell hardpoints, and runs the supported `spawn_in`, `hit`, `shoot`, `shot`, `repair`, `spawn_entity`, `die`, and `armor_punctured` triggers. Runtime trigger actions support messages, repairs, named animations, and shell spawning. Armor reduces incoming game damage by up to 50%; this is a gameplay tuning rule, not a physical armor simulation.
+
+Part breakage/internal reveal, `part_destroyed` behavior, non-shell entities (missiles, drones, torpedoes, aircraft, and so on), dynamic collision/fragmentation, and detailed wheel/tread, aerodynamic, hydrodynamic, or space physics are currently saved as authoring data only; the game does not yet simulate them. The armor calculator and all penetration/impact values are fictional arcade ratings, not a real-world penetration model.
+
 ## Controls and run loop
 
 - Open **Controls > Captain appearance** to customize your avatar. Changes are saved in that browser and shared with connected peers. Open **Keyboard bindings** to change movement, vehicle, combat, and camera keys; **Restore defaults** resets them. Arrow keys remain alternate movement controls.
