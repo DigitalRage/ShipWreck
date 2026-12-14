@@ -14,20 +14,26 @@ An original browser vehicle-action roguelike built on the supplied Three.js sail
 
 ## Publish on GitHub Pages
 
-In the [ShipWreck repository](https://github.com/DigitalRage1/ShipWreck), open **Settings > Pages** and select **Deploy from a branch**, branch `main`, folder `/ (root)`. GitHub Pages will deploy the site and update it whenever `main` changes. The game will appear at `https://digitalrage1.github.io/ShipWreck/`. No local-host URL or custom room server is required. The Three.js/UI libraries still load from CDNs, so players need internet access.
+In the [ShipWreck repository](https://github.com/DigitalRage1/ShipWreck), open **Settings > Pages** and select **Deploy from a branch**, branch `main`, folder `/ (root)`. GitHub Pages will deploy the site and update it whenever `main` changes. The game will appear at `https://digitalrage1.github.io/ShipWreck/`. The game itself is static; automatic Main Room multiplayer additionally needs the separately hosted room server described below. The Three.js/UI libraries still load from CDNs, so players need internet access.
 
-## Direct peer-to-peer multiplayer
+## Main room multiplayer
 
-GitHub Pages is static hosting, so it cannot run a multiplayer server. Saltwake instead exchanges WebRTC invite/answer codes manually:
+The game automatically joins one shared **Main Room** when served over HTTP(S) with the room server available. There are no invite/answer codes and no browser-to-browser peer connections: a small self-hosted WebSocket server relays player position, appearance, chat, and actions. Connections retry automatically after a temporary disconnect. The room supports up to 16 players and retains the latest 30 chat messages in memory while the server is running.
 
-1. Everyone opens the same GitHub Pages URL.
-2. The host optionally enters a room password and clicks **1. Create invite + copy**, then sends the copied code directly to one guest.
-3. The guest enters the same password, pastes the invite, and clicks **2. Join invite + copy**. The generated answer is copied automatically; send it back to the host.
-4. The host pastes that answer and clicks **3. Apply guest answer**. Repeat with a new invite for each guest.
+To run the game and room server together locally, install [Node.js 18 or newer](https://nodejs.org/) and run these commands from the repository root:
 
-The password is not embedded in either code; it is checked over WebRTC's encrypted data channel. Position, vehicle, appearance, health, and chat are shared between the host and guests, with the host forwarding updates. Crew members appear as distinct moving avatars and can greet, spar, and activate Echo Relays together. There is no matchmaking or built-in relay. Several public STUN services help discover direct routes, but restrictive NATs or firewalls can still block a direct connection. If that happens, both players can enter credentials for a TURN service they trust under **Advanced: optional TURN relay**. TURN relays encrypted WebRTC traffic and is opt-in; GitHub Pages does not provide TURN. Invite codes are temporary and work only while the host page remains open.
+```sh
+npm --prefix server install
+npm --prefix server start
+```
 
-Raider waves, enemy health, salvage, and upgrades still run locally on each player's game; multiplayer is peer-to-peer presence and interaction, not a fully authoritative co-op campaign. Sparring hits and Echo Relay sequence progress are shared crew interactions.
+Then open `http://localhost:8080`. The server hosts both the game and the `/room` WebSocket endpoint. For public hosting, put the server behind HTTPS/WSS TLS termination and set `SALTWAKE_ALLOWED_ORIGINS` to a comma-separated list of the exact game-site origins allowed to connect. Set `PORT` if the hosting platform assigns a port.
+
+GitHub Pages cannot run WebSockets. If the game remains on Pages, deploy the room server separately and open the game with a server URL, for example `https://digitalrage1.github.io/ShipWreck/?roomServer=wss%3A%2F%2Frooms.example.com%2Froom`; allow the GitHub Pages origin in `SALTWAKE_ALLOWED_ORIGINS`. The server sees relayed game state and chat, so use a server you control and do not send private information through the room. The main room is shared and has no password or account system.
+
+The previous manual WebRTC flow remains under **Advanced: manual peer invite** for direct peer connections. It is separate from the automatic Main Room and may still need TURN on restrictive NATs.
+
+Raider waves, enemy health, salvage, and upgrades still run locally on each player's game; the Main Room relays presence and interactions, not a fully authoritative co-op campaign. Sparring hits and Echo Relay sequence progress are shared crew interactions.
 
 ## Controls and run loop
 
@@ -39,3 +45,11 @@ Raider waves, enemy health, salvage, and upgrades still run locally on each play
 - Choose Low, Medium, High, or Ultra graphics in the Realism bar. Low starts selected for Chromebook-friendly play, and grass density scales up with the preset.
 - Use **FPS: Unlocked** in the Realism bar to render as fast as the browser and hardware allow; switch to **FPS: 60 cap** to limit rendering and simulation updates. The counter shows the uncapped loop rate, frames drawn, and frames skipped by the cap. A display can only present frames up to its own refresh rate.
 - Open **Deck radio • MP3 player** for the bundled soundtrack in `assets/music/`. Use **Loop** to repeat the current track or **Shuffle** to randomize track advancement. Selecting files from your device appends them to the playlist; those local selections stay in your browser and are never uploaded or shared.
+
+## WebGPU and multiplayer performance
+
+The WebGPU renderer is available as an opt-in preview: append `?renderer=webgpu` to the game URL. The default remains WebGL, and unsupported devices or initialization failures fall back to WebGL. WebGPU uses Three.js r180 and NodeMaterials/TSL, with WGSL wave displacement from [ocean-webgpu.wgsl](./ocean-webgpu.wgsl), a texture-based fast sky, and layered water normals, Fresnel reflections, sun glints, and foam. Its tier settings cap pixel ratio and ocean mesh work to avoid the excessive cost of the full WebGL settings. The standalone shader ports also include [sky-webgpu.wgsl](./sky-webgpu.wgsl), [god-rays-webgpu.wgsl](./god-rays-webgpu.wgsl), [post-bloom-webgpu.wgsl](./post-bloom-webgpu.wgsl), [splash-webgpu.wgsl](./splash-webgpu.wgsl), and [sail-wind-webgpu.wgsl](./sail-wind-webgpu.wgsl).
+
+This is not yet a full visual or feature-parity port: ocean and sky shading are approximations, god rays use a lightweight node effect, and the custom sail-billowing shader and WebGPU shadow maps are not enabled. The WebGPU path skips the unused planar-reflection and passthrough post-process renders. Some standalone WGSL files are not wired into the live scene. Keep WebGL selected for the complete original shader effects; performance varies by device, so the preview does not guarantee a speedup. A background compute pass also tests mainland height generation, but keeps the CPU terrain unless GPU results match reference samples and the full grid within tolerance.
+
+The automatic Main Room relays pose snapshots over its WebSocket connection; sequence numbers discard stale updates and the client avoids adding more state when its send buffer is congested. The optional manual WebRTC path retains its separate unordered, non-retransmitting pose channel, with chat, actions, and room control on the reliable channel.

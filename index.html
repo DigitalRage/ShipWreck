@@ -94,12 +94,16 @@
     }
   </style>
 
-  <!-- Three.js r128 Core & Addons -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.webgpu.js",
+        "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.tsl.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body class="text-slate-100 font-sans antialiased">
 
@@ -380,7 +384,7 @@
       <section class="space-y-2.5 rounded-xl border border-indigo-400/30 bg-slate-900/70 p-3.5">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <h2 class="text-xs font-bold uppercase tracking-wider text-indigo-300">Direct Peer Crew</h2>
+            <h2 class="text-xs font-bold uppercase tracking-wider text-indigo-300">Main Room Crew</h2>
             <span id="mp-online-count" class="rounded-md bg-indigo-500/20 border border-indigo-400/30 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200">0 Online</span>
           </div>
           <button id="mp-toggle-btn" disabled class="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-400 transition disabled:opacity-60">
@@ -391,8 +395,8 @@
         <!-- Full User ID Display & Copy -->
         <div class="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-slate-950/75 px-2.5 py-1.5">
           <div class="min-w-0 flex-1">
-            <div class="text-[9px] uppercase tracking-wider text-slate-400">Connection status / Peer ID</div>
-            <div id="mp-userid-display" class="truncate font-mono text-[10px] text-slate-200 select-all">Ready for peer connection</div>
+            <div class="text-[9px] uppercase tracking-wider text-slate-400">Main room connection</div>
+            <div id="mp-userid-display" class="truncate font-mono text-[10px] text-slate-200 select-all">Connecting to the main room…</div>
           </div>
           <button id="mp-copy-id-btn" class="shrink-0 rounded bg-white/10 hover:bg-indigo-500/30 px-2 py-1 text-[10px] font-semibold text-indigo-200 transition">
             Copy ID
@@ -404,28 +408,33 @@
           <input id="mp-name-input" type="text" maxlength="22" placeholder="Captain Name..." class="flex-1 rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-400 focus:outline-none" />
           <input id="mp-color-input" type="color" value="#38bdf8" title="Fleet Pennant Color" class="h-8 w-10 cursor-pointer rounded-lg border border-white/15 bg-slate-950 p-0.5" />
         </div>
-        <input id="mp-password-input" type="password" maxlength="128" placeholder="Optional shared room password" autocomplete="off" class="w-full rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-400 focus:outline-none" />
-        <p class="text-[10px] leading-relaxed text-slate-400">Host: create and copy an invite. Guest: paste it, create and copy an answer, then send it back. The host pastes the answer to connect. Each guest needs a separate invite. Both pages must stay open.</p>
+        <p class="text-[10px] leading-relaxed text-slate-400">Everyone automatically joins the shared Main Room. A self-hosted room server relays presence, chat, and actions, so players do not need to exchange connection codes.</p>
         <p class="text-[10px] leading-relaxed text-indigo-200/80">Crew appear in-world with their chosen look. On foot, press E near a player to greet or F to spar; Echo Relay progress is shared with the crew.</p>
         <details class="rounded-lg border border-white/10 bg-slate-950/45 p-2">
-          <summary class="cursor-pointer text-[10px] font-semibold text-slate-300">Advanced: optional TURN relay</summary>
-          <p class="mt-1.5 text-[10px] leading-relaxed text-slate-400">Direct connections can fail behind strict NATs. If you have TURN credentials, enter the same server on both players. TURN relays encrypted WebRTC traffic; it is optional and not provided by GitHub Pages.</p>
-          <input id="mp-turn-url" type="text" autocomplete="off" placeholder="turn:server.example:3478" class="mt-2 w-full rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1.5 font-mono text-[10px] text-slate-100 focus:border-indigo-400 focus:outline-none" />
-          <div class="mt-1.5 grid grid-cols-2 gap-1.5">
-            <input id="mp-turn-username" type="text" autocomplete="off" placeholder="TURN username" class="min-w-0 rounded-lg border border-white/15 bg-slate-950/90 px-2 py-1.5 text-[10px] text-slate-100 focus:border-indigo-400 focus:outline-none" />
-            <input id="mp-turn-credential" type="password" autocomplete="new-password" placeholder="TURN credential" class="min-w-0 rounded-lg border border-white/15 bg-slate-950/90 px-2 py-1.5 text-[10px] text-slate-100 focus:border-indigo-400 focus:outline-none" />
+          <summary class="cursor-pointer text-[10px] font-semibold text-slate-300">Advanced: manual peer invite</summary>
+          <div class="mt-2 space-y-2">
+            <input id="mp-password-input" type="password" maxlength="128" placeholder="Optional shared room password" autocomplete="off" class="w-full rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-400 focus:outline-none" />
+            <details class="rounded-lg border border-white/10 bg-slate-950/45 p-2">
+              <summary class="cursor-pointer text-[10px] font-semibold text-slate-300">Advanced: optional TURN relay</summary>
+              <p class="mt-1.5 text-[10px] leading-relaxed text-slate-400">For manual peer connections only. TURN relays encrypted WebRTC traffic.</p>
+              <input id="mp-turn-url" type="text" autocomplete="off" placeholder="turn:server.example:3478" class="mt-2 w-full rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1.5 font-mono text-[10px] text-slate-100 focus:border-indigo-400 focus:outline-none" />
+              <div class="mt-1.5 grid grid-cols-2 gap-1.5">
+                <input id="mp-turn-username" type="text" autocomplete="off" placeholder="TURN username" class="min-w-0 rounded-lg border border-white/15 bg-slate-950/90 px-2 py-1.5 text-[10px] text-slate-100 focus:border-indigo-400 focus:outline-none" />
+                <input id="mp-turn-credential" type="password" autocomplete="new-password" placeholder="TURN credential" class="min-w-0 rounded-lg border border-white/15 bg-slate-950/90 px-2 py-1.5 text-[10px] text-slate-100 focus:border-indigo-400 focus:outline-none" />
+              </div>
+            </details>
+            <textarea id="mp-signal-input" rows="3" spellcheck="false" placeholder="Paste an invite (guest) or answer (host) here" class="w-full resize-y rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1.5 font-mono text-[10px] text-slate-100 focus:border-indigo-400 focus:outline-none"></textarea>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="mp-create-offer-btn" type="button" class="rounded-lg border border-cyan-300/30 bg-cyan-500/15 px-2 py-1.5 text-[10px] font-semibold text-cyan-100 hover:bg-cyan-500/25">1. Create invite + copy</button>
+              <button id="mp-join-offer-btn" type="button" class="rounded-lg border border-indigo-300/30 bg-indigo-500/15 px-2 py-1.5 text-[10px] font-semibold text-indigo-100 hover:bg-indigo-500/25">2. Join invite + copy</button>
+              <button id="mp-apply-answer-btn" type="button" class="col-span-2 rounded-lg border border-emerald-300/30 bg-emerald-500/15 px-2 py-1.5 text-[10px] font-semibold text-emerald-100 hover:bg-emerald-500/25">3. Apply guest answer (host)</button>
+            </div>
+            <div class="flex gap-1.5">
+              <textarea id="mp-signal-output" rows="3" readonly spellcheck="false" placeholder="Generated invite or answer code appears here" class="min-w-0 flex-1 resize-y rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1.5 font-mono text-[10px] text-slate-100 focus:border-indigo-400 focus:outline-none"></textarea>
+              <button id="mp-copy-signal-btn" type="button" class="self-start rounded-lg bg-white/10 px-2 py-1.5 text-[10px] font-semibold text-indigo-100 hover:bg-indigo-500/30">Copy code</button>
+            </div>
           </div>
         </details>
-        <textarea id="mp-signal-input" rows="3" spellcheck="false" placeholder="Paste an invite (guest) or answer (host) here" class="w-full resize-y rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1.5 font-mono text-[10px] text-slate-100 focus:border-indigo-400 focus:outline-none"></textarea>
-        <div class="grid grid-cols-2 gap-1.5">
-          <button id="mp-create-offer-btn" type="button" class="rounded-lg border border-cyan-300/30 bg-cyan-500/15 px-2 py-1.5 text-[10px] font-semibold text-cyan-100 hover:bg-cyan-500/25">1. Create invite + copy</button>
-          <button id="mp-join-offer-btn" type="button" class="rounded-lg border border-indigo-300/30 bg-indigo-500/15 px-2 py-1.5 text-[10px] font-semibold text-indigo-100 hover:bg-indigo-500/25">2. Join invite + copy</button>
-          <button id="mp-apply-answer-btn" type="button" class="col-span-2 rounded-lg border border-emerald-300/30 bg-emerald-500/15 px-2 py-1.5 text-[10px] font-semibold text-emerald-100 hover:bg-emerald-500/25">3. Apply guest answer (host)</button>
-        </div>
-        <div class="flex gap-1.5">
-          <textarea id="mp-signal-output" rows="3" readonly spellcheck="false" placeholder="Generated invite or answer code appears here" class="min-w-0 flex-1 resize-y rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1.5 font-mono text-[10px] text-slate-100 focus:border-indigo-400 focus:outline-none"></textarea>
-          <button id="mp-copy-signal-btn" type="button" class="self-start rounded-lg bg-white/10 px-2 py-1.5 text-[10px] font-semibold text-indigo-100 hover:bg-indigo-500/30">Copy code</button>
-        </div>
 
         <!-- Active Online Ships List -->
         <div id="mp-roster-box" class="hidden space-y-1.5 max-h-32 overflow-y-auto custom-scroll rounded-lg border border-white/10 bg-slate-950/60 p-2">
@@ -751,9 +760,32 @@
     </div>
   </aside>
 
-  <script src="./room-client.js?v=3"></script>
+  <script src="./room-client.js?v=4"></script>
+  <script src="./terrain-webgpu.js?v=1"></script>
 
-  <script>
+  <script type="module">
+    import * as THREECore from 'three';
+    import * as THREEWebGPU from 'three/webgpu';
+    import * as TSL from 'three/tsl';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+    import {
+      createGodRayNodeMaterial,
+      createFastSkyNodeMaterial,
+      createOceanNodeMaterial,
+      createPostNodeMaterial,
+    } from './webgpu-materials.js';
+
+    const THREE = Object.assign({}, THREECore, {
+      OrbitControls,
+      DRACOLoader,
+      GLTFLoader,
+      SkeletonUtils,
+      });
+    window.THREE = THREE;
+
     // =========================================================================
     // 1. GLOBAL SIMULATION STATE, QUALITY TIERS & DOM REFERENCES
     // =========================================================================
@@ -1592,6 +1624,34 @@
       return Math.min(minDist, 1.0);
     }
 
+    function generateSeamlessCloudTexture(size) {
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const image = ctx.createImageData(size, size);
+      const data = image.data;
+      for (let y = 0; y < size; y++) {
+        const v = y / size;
+        for (let x = 0; x < size; x++) {
+          const u = x / size;
+          const broad = periodicValueNoise(u, v, 4, 71);
+          const medium = periodicValueNoise(u, v, 8, 173);
+          const detail = periodicValueNoise(u, v, 16, 331);
+          const density = Math.min(Math.max(broad * 0.56 + medium * 0.31 + detail * 0.13, 0), 1);
+          const index = (y * size + x) * 4;
+          const value = Math.round(density * 255);
+          data[index] = data[index + 1] = data[index + 2] = value;
+          data[index + 3] = 255;
+        }
+      }
+      ctx.putImageData(image, 0, 0);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      return texture;
+    }
+
     function generateSeamlessNormalTexture(size, basePeriod, seed, strength) {
       const heightField = new Float32Array(size * size);
       for (let y = 0; y < size; y++) {
@@ -1701,24 +1761,49 @@
     const waveNormalTexA = generateSeamlessNormalTexture(256, 6, 19, 4.5);
     const waveNormalTexB = generateSeamlessNormalTexture(256, 11, 97, 3.9);
     const seaFoamTex     = generateSeamlessFoamTexture(256);
+    const skyCloudTex    = generateSeamlessCloudTexture(256);
     const dropletTex     = generateSoftDropletTexture(64);
 
     // =========================================================================
     // 3. THREE.JS RENDERER, SCENE, CAMERAS & SHADOW-CASTING SUNLIGHT
     // =========================================================================
-    const renderer = new THREE.WebGLRenderer({
-      canvas: dom.canvas,
-      antialias: true,
-      powerPreference: 'high-performance',
-    });
+    const requestedRenderer = new URLSearchParams(window.location.search).get('renderer');
+    let webgpuShaderSources = null;
+    let renderer;
+    if (requestedRenderer === 'webgpu' && navigator.gpu) {
+      try {
+        const oceanResponse = await fetch('./ocean-webgpu.wgsl');
+        if (!oceanResponse.ok) throw new Error(`Failed to load ocean WGSL (${oceanResponse.status}).`);
+        webgpuShaderSources = { ocean: await oceanResponse.text() };
+        renderer = new THREEWebGPU.WebGPURenderer({
+          canvas: dom.canvas,
+          antialias: true,
+          powerPreference: 'high-performance',
+        });
+        await renderer.init();
+        window.ShipWreckRendererBackend = 'webgpu';
+      } catch (error) {
+        console.warn('WebGPU initialization failed; falling back to WebGL.', error);
+        webgpuShaderSources = null;
+      }
+    }
+    if (!renderer) {
+      renderer = new THREE.WebGLRenderer({
+        canvas: dom.canvas,
+        antialias: true,
+        powerPreference: 'high-performance',
+      });
+      window.ShipWreckRendererBackend = 'webgl';
+    }
     renderer.setPixelRatio(1.0);
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = false; // Enabled automatically in Medium/High/Ultra
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.localClippingEnabled = true;
+    const maxTextureAnisotropy = renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0x9bc4e2, 0.00085);
@@ -2032,7 +2117,15 @@
     `;
 
     const skyGeo = new THREE.SphereGeometry(12000, 48, 32);
-    const skyMat = new THREE.ShaderMaterial({
+    const skyMat = renderer.isWebGPURenderer
+      ? createFastSkyNodeMaterial({
+        THREE,
+        WebGPU: THREEWebGPU,
+        TSL,
+        uniforms: skyUniforms,
+        cloudTexture: skyCloudTex,
+      })
+      : new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: skyUniforms,
@@ -2069,7 +2162,7 @@
           gl_FragColor = vec4(col, 1.0);
         }
       `,
-    });
+      });
     const skyDome = new THREE.Mesh(skyGeo, skyMat);
     skyDome.renderOrder = 1000;
     scene.add(skyDome);
@@ -2078,16 +2171,24 @@
     const godRayGroup = new THREE.Group();
     scene.add(godRayGroup);
 
-    const godRayMat = new THREE.ShaderMaterial({
+    const godRayUniforms = {
+      uTime: { value: 0 },
+      uSunColor: skyUniforms.uSunColor,
+      uIntensity: { value: 0.14 },
+    };
+    const godRayMat = renderer.isWebGPURenderer
+      ? createGodRayNodeMaterial({
+        THREE,
+        WebGPU: THREEWebGPU,
+        TSL,
+        uniforms: godRayUniforms,
+      })
+      : new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
-      uniforms: {
-        uTime: { value: 0 },
-        uSunColor: skyUniforms.uSunColor,
-        uIntensity: { value: 0.14 },
-      },
+      uniforms: godRayUniforms,
       vertexShader: /* glsl */ `
         varying vec2 vUv;
         varying vec3 vNormalView;
@@ -2115,7 +2216,7 @@
           gl_FragColor = vec4(uSunColor, clamp(alpha, 0.0, 0.35));
         }
       `,
-    });
+      });
 
     const godRayBeams = [];
     for (let i = 0; i < 7; i++) {
@@ -2140,8 +2241,8 @@
       }
       const rayQuat = godRayOrientation.setFromUnitVectors(godRayWorldUp, sunDirection);
       const elevFade = THREE.MathUtils.clamp(sunDirection.y * 2.4, 0, 1) * (1.0 - state.stormIntensity * 0.8);
-      godRayMat.uniforms.uIntensity.value = state.sunRaysIntensity * 0.13 * elevFade;
-      godRayGroup.visible = godRayMat.uniforms.uIntensity.value > 0.002;
+      godRayUniforms.uIntensity.value = state.sunRaysIntensity * 0.13 * elevFade;
+      godRayGroup.visible = godRayUniforms.uIntensity.value > 0.002;
 
       for (let i = 0; i < godRayBeams.length; i++) {
         const b = godRayBeams[i];
@@ -2158,12 +2259,12 @@
     skyOnlyScene.add(skyCloneMesh);
 
     const cubeRenderTarget = new THREE.WebGLCubeRenderTarget(128, {
-      format: THREE.RGBFormat,
+      format: THREE.RGBAFormat,
       generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter,
     });
     const skyCubeCamera = new THREE.CubeCamera(1, 20000, cubeRenderTarget);
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const pmremGenerator = renderer.isWebGPURenderer ? null : new THREE.PMREMGenerator(renderer);
 
     // Cached sky for water reflections: the full cloud/sky shader runs for 1 cube face per frame instead of per water pixel
     let skyReflRT = null;
@@ -2191,6 +2292,7 @@
       for (let f = 0; f < 6; f++) renderSkyReflFace(f);
     }
     function updateSkyReflectionCube() {
+      if (renderer.isWebGPURenderer) return;
       const interval = state.qualityTier === 'low' ? 6 : state.qualityTier === 'medium' ? 3 : 1;
       skyReflectionTick++;
       if (skyReflectionTick % interval !== 0) return;
@@ -2198,13 +2300,17 @@
       skyReflFace = (skyReflFace + 1) % 6;
       oceanUniforms.uUseSkyCube.value = state.lightningFlash > 0.01 ? 0.0 : 1.0;
     }
-    allocSkyReflCube(128);
-    pmremGenerator.compileEquirectangularShader();
+    allocSkyReflCube(renderer.isWebGPURenderer ? 16 : 128);
+    if (pmremGenerator) pmremGenerator.compileEquirectangularShader();
     let currentEnvPMREM = null;
 
     function rebuildSkyEnvironmentMap() {
-      refreshSkyReflectionAll();
+      if (!renderer.isWebGPURenderer) refreshSkyReflectionAll();
       skyCubeCamera.update(renderer, skyOnlyScene);
+      if (!pmremGenerator) {
+        scene.environment = cubeRenderTarget.texture;
+        return;
+      }
       const nextPMREM = pmremGenerator.fromCubemap(cubeRenderTarget.texture);
       scene.environment = nextPMREM.texture;
       if (currentEnvPMREM) currentEnvPMREM.dispose();
@@ -2225,25 +2331,36 @@
     const noClippingPlanes = [];
 
     // Inline Photorealistic Optical Bloom & Solar Glare Post-Pass (for Ultra Photoreal tier)
-    let sceneColorRT = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+    let sceneColorRT = new THREE.WebGLRenderTarget(
+      renderer.isWebGPURenderer ? 1 : window.innerWidth,
+      renderer.isWebGPURenderer ? 1 : window.innerHeight,
+      {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
-    });
+      },
+    );
     const postScene = new THREE.Scene();
     const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    const postBloomMat = new THREE.ShaderMaterial({
+    const postBloomUniforms = {
+      tDiffuse: { value: sceneColorRT.texture },
+      uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+      uBloomStrength: { value: 0.28 },
+      uTime: { value: 0 },
+      uFX: { value: 1.0 },
+      uSunScreen: { value: new THREE.Vector3(0.5, 0.5, 0) },
+      uNightFX: { value: 0.0 },
+    };
+    const postBloomMat = renderer.isWebGPURenderer
+      ? createPostNodeMaterial({
+        WebGPU: THREEWebGPU,
+        TSL,
+        texture: sceneColorRT.texture,
+      })
+      : new THREE.ShaderMaterial({
       depthTest: false,
       depthWrite: false,
-      uniforms: {
-        tDiffuse: { value: sceneColorRT.texture },
-        uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
-        uBloomStrength: { value: 0.28 },
-        uTime: { value: 0 },
-        uFX: { value: 1.0 },
-        uSunScreen: { value: new THREE.Vector3(0.5, 0.5, 0) },
-        uNightFX: { value: 0.0 },
-      },
+      uniforms: postBloomUniforms,
       vertexShader: /* glsl */ `
         varying vec2 vUv;
         void main() {
@@ -2347,7 +2464,7 @@
           gl_FragColor = vec4(col, 1.0);
         }
       `,
-    });
+      });
     postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postBloomMat));
 
     // =========================================================================
@@ -2444,10 +2561,21 @@
       }
 
       const posAttr = new THREE.BufferAttribute(positions, 3);
+      const normals = new Float32Array(totalVerts * 3);
+      const uvs = new Float32Array(totalVerts * 2);
+      for (let i = 0; i < totalVerts; i++) {
+        normals[i * 3 + 1] = 1;
+        uvs[i * 2] = positions[i * 3] * 0.01;
+        uvs[i * 2 + 1] = positions[i * 3 + 2] * 0.01;
+      }
+      const normalAttr = new THREE.BufferAttribute(normals, 3);
+      const uvAttr = new THREE.BufferAttribute(uvs, 2);
       const set = { center: null, sectors: [] };
       bins.forEach(function (list, key) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', posAttr);
+        geo.setAttribute('normal', normalAttr);
+        geo.setAttribute('uv', uvAttr);
         geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(list), 1));
         let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
         for (let q = 0; q < list.length; q++) {
@@ -2549,7 +2677,14 @@
       uWakeInfo: { value: new THREE.Vector4(0.005, 1.0, 1.5, 0.0) },
     };
 
-    const oceanMat = new THREE.ShaderMaterial({
+    const oceanMat = renderer.isWebGPURenderer
+      ? createOceanNodeMaterial({
+        WebGPU: THREEWebGPU,
+        TSL,
+        source: webgpuShaderSources.ocean,
+        uniforms: oceanUniforms,
+      })
+      : new THREE.ShaderMaterial({
       uniforms: oceanUniforms,
       vertexShader: /* glsl */ `
         uniform float uTime;
@@ -2982,7 +3117,7 @@
           gl_FragColor = vec4(color, 1.0);
         }
       `,
-    });
+      });
 
     const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
     oceanMesh.receiveShadow = true;
@@ -3225,13 +3360,25 @@
     splashGeo.setAttribute('aSize', new THREE.BufferAttribute(splashSizes, 1));
     splashGeo.setAttribute('aAlpha', new THREE.BufferAttribute(splashAlphas, 1));
 
-    const splashMat = new THREE.ShaderMaterial({
+    const splashUniforms = {
+      uTex: { value: dropletTex },
+      uColor: { value: new THREE.Color(0xeef8ff) },
+    };
+    const splashMat = renderer.isWebGPURenderer
+      ? new THREE.PointsMaterial({
+        color: splashUniforms.uColor.value,
+        map: dropletTex,
+        size: 7,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.72,
+        alphaTest: 0.015,
+        depthWrite: false,
+      })
+      : new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: {
-        uTex: { value: dropletTex },
-        uColor: { value: new THREE.Color(0xeef8ff) },
-      },
+      uniforms: splashUniforms,
       vertexShader: /* glsl */ `
         attribute float aSize;
         attribute float aAlpha;
@@ -3396,14 +3543,34 @@
     // =========================================================================
     const adaptiveRes = { enabled: true, scale: 1.0, accum: 0, frames: 0, cooldown: 4.0, lastDrop: -99, clock: 0 };
 
+    function getQualityConfig(tierKey) {
+      const config = QUALITY_TIERS[tierKey] || QUALITY_TIERS.low;
+      if (!renderer.isWebGPURenderer) return config;
+
+      const webgpuTiers = {
+        low: { maxPixelRatio: 1.0, oceanSegments: 128, chopWaveCount: 4, skyReflSize: 192 },
+        medium: { maxPixelRatio: 1.0, oceanSegments: 176, chopWaveCount: 6, skyReflSize: 256 },
+        high: { maxPixelRatio: 1.2, oceanSegments: 224, chopWaveCount: 8, skyReflSize: 320 },
+        ultra: { maxPixelRatio: 1.25, oceanSegments: 256, chopWaveCount: 8, skyReflSize: 384 },
+      };
+      return {
+        ...config,
+        ...webgpuTiers[tierKey],
+        planarSize: 0,
+        postBloom: false,
+      };
+    }
+
     function applyAdaptiveScale() {
-      const cfg = QUALITY_TIERS[state.qualityTier];
+      const cfg = getQualityConfig(state.qualityTier);
       const base = Math.min(window.devicePixelRatio, cfg.maxPixelRatio);
       const ratio = Math.max(base * adaptiveRes.scale, 0.5);
       renderer.setPixelRatio(ratio);
       renderer.setSize(window.innerWidth, window.innerHeight);
-      sceneColorRT.setSize(Math.floor(window.innerWidth * ratio), Math.floor(window.innerHeight * ratio));
-      postBloomMat.uniforms.uResolution.value.set(window.innerWidth * ratio, window.innerHeight * ratio);
+      if (!renderer.isWebGPURenderer) {
+        sceneColorRT.setSize(Math.floor(window.innerWidth * ratio), Math.floor(window.innerHeight * ratio));
+      }
+      postBloomUniforms.uResolution.value.set(window.innerWidth * ratio, window.innerHeight * ratio);
     }
 
     function updateAdaptiveResolution(dt) {
@@ -3431,7 +3598,7 @@
 
     let worldGrassCover = null;
     function applyQualityTier(tierKey, notify = true) {
-      const cfg = QUALITY_TIERS[tierKey] || QUALITY_TIERS.low;
+      const cfg = getQualityConfig(tierKey);
       state.qualityTier = tierKey;
       if (worldGrassCover) {
         const grassCounts = { low: 1600, medium: 3500, high: 6000, ultra: 9000 };
@@ -3473,7 +3640,7 @@
       }
 
       // 5. Directional Shadow Map
-      if (cfg.shadowMapSize > 0) {
+      if (cfg.shadowMapSize > 0 && !renderer.isWebGPURenderer) {
         renderer.shadowMap.enabled = true;
         sunLight.castShadow = true;
         if (sunLight.shadow.mapSize.width !== cfg.shadowMapSize) {
@@ -3491,16 +3658,20 @@
       // 6. Volumetric 3D God Rays
       updateGodRayBeams();
       initWakeField(cfg.wakeGrid, cfg.wakeCell);
-      allocSkyReflCube(cfg.skyReflSize);
-      oceanUniforms.uSkyCube.value = skyReflRT.texture;
-      refreshSkyReflectionAll();
+      if (!renderer.isWebGPURenderer) {
+        allocSkyReflCube(cfg.skyReflSize);
+        oceanUniforms.uSkyCube.value = skyReflRT.texture;
+        refreshSkyReflectionAll();
+      }
       adaptiveRes.scale = 1.0;
       adaptiveRes.cooldown = 4.0;
 
       // 7. Resize Post-Processing Bloom RenderTarget
       const dpr = renderer.getPixelRatio();
-      sceneColorRT.setSize(Math.floor(window.innerWidth * dpr), Math.floor(window.innerHeight * dpr));
-      postBloomMat.uniforms.uResolution.value.set(window.innerWidth * dpr, window.innerHeight * dpr);
+      if (!renderer.isWebGPURenderer) {
+        sceneColorRT.setSize(Math.floor(window.innerWidth * dpr), Math.floor(window.innerHeight * dpr));
+      }
+      postBloomUniforms.uResolution.value.set(window.innerWidth * dpr, window.innerHeight * dpr);
 
       // 8. Update UI Buttons & Badges
       dom.qualityBadge.textContent = cfg.label;
@@ -3694,8 +3865,12 @@
       skyUniforms.uTurbidity.value = p.turbidity;
       skyUniforms.uSunRaysIntensity.value = p.sunRays;
       skyUniforms.uNight.value = p.night || 0;
-      postBloomMat.uniforms.uNightFX.value = p.night || 0;
-      splashMat.uniforms.uColor.value.setHex(p.night ? 0x8fa2c0 : 0xeef8ff);
+      postBloomUniforms.uNightFX.value = p.night || 0;
+      if (renderer.isWebGPURenderer) {
+        splashMat.color.setHex(p.night ? 0x8fa2c0 : 0xeef8ff);
+      } else {
+        splashMat.uniforms.uColor.value.setHex(p.night ? 0x8fa2c0 : 0xeef8ff);
+      }
       rainMat.color.setHex(p.night ? 0x6f86a8 : 0xcbe3f7);
       setShipLanternsActive(!!p.night);
 
@@ -3917,7 +4092,7 @@
       texture.magFilter = sourceTexture.magFilter;
       texture.minFilter = sourceTexture.minFilter;
       texture.anisotropy = sourceTexture.anisotropy;
-      texture.encoding = sourceTexture.encoding;
+      texture.colorSpace = sourceTexture.colorSpace;
       return texture;
     }
 
@@ -6562,8 +6737,8 @@
       const { active, connecting, userId, reason } = e.detail;
       dom.mpPasswordInput.disabled = Boolean(active || connecting);
       const failed = /failed|timed out|no ICE|TURN relay|rejected/i.test(reason || '');
-      const hasStatus = reason && reason !== 'Ready for peer connection' && reason !== 'Disconnected from peers.';
-      dom.mpUserIdDisplay.textContent = hasStatus ? reason : userId || 'Ready for peer connection';
+      const hasStatus = reason && reason !== 'Ready for peer connection';
+      dom.mpUserIdDisplay.textContent = hasStatus ? reason : userId || 'Waiting to join the main room.';
       dom.mpToggleBtn.textContent = 'Disconnect';
       dom.mpToggleBtn.disabled = !active && !connecting;
       dom.mpToggleBtn.className = active || connecting
@@ -6571,7 +6746,7 @@
         : 'rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-400 transition disabled:opacity-60';
       dom.mpRosterBox.classList.toggle('hidden', !active);
       dom.mpChatBox.classList.toggle('hidden', !active);
-      dom.mpStatusPill.textContent = active ? `Crew (${window.MultiplayerBridge.peers.size + 1})` : 'Solo';
+      dom.mpStatusPill.textContent = active ? `Main Room (${window.MultiplayerBridge.peers.size + 1})` : 'Solo';
       dom.mpStatusPill.className = active
         ? 'shrink-0 rounded-md bg-indigo-500/25 px-1.5 py-0.5 text-[10px] font-mono text-indigo-200 border border-indigo-400/40'
         : 'shrink-0 rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] font-mono text-slate-400 border border-white/10';
@@ -6579,14 +6754,14 @@
         showToast(reason);
       }
     });
-    window.MultiplayerBridge._status('Ready for peer connection');
+    window.MultiplayerBridge._status('Waiting to join the main room.');
 
     window.addEventListener('mp-peers-updated', () => {
       const bridge = window.MultiplayerBridge;
       if (!bridge) return;
       const count = bridge.active ? bridge.peers.size + 1 : 0;
       dom.mpOnlineCount.textContent = `${count} Online`;
-      dom.mpStatusPill.textContent = bridge.active ? `Crew (${count})` : 'Solo';
+      dom.mpStatusPill.textContent = bridge.active ? `Main Room (${count})` : 'Solo';
 
       dom.mpRosterList.innerHTML = '';
       if (bridge.peers.size === 0) {
@@ -6818,6 +6993,7 @@
     const planarCamDir = new THREE.Vector3();
     const planarLookTarget = new THREE.Vector3();
     function renderPlanarWaterReflection() {
+      if (renderer.isWebGPURenderer) return;
       const cfg = QUALITY_TIERS[state.qualityTier];
       if (cfg.planarSize <= 0 || state.reflectionStrength <= 0.01) return;
       planarFrameCounter++;
@@ -7291,8 +7467,8 @@
       texture.wrapS = THREE.RepeatWrapping;
       texture.wrapT = THREE.RepeatWrapping;
       texture.repeat.set(landRadius * 2.18 / 22, landRadius * 2.18 / 22);
-      texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-      texture.encoding = THREE.sRGBEncoding;
+      texture.anisotropy = Math.min(4, maxTextureAnisotropy);
+      texture.colorSpace = THREE.SRGBColorSpace;
       return texture;
     }
     function createRoadTexture() {
@@ -7328,8 +7504,8 @@
       const texture = new THREE.CanvasTexture(canvas);
       texture.wrapS = THREE.RepeatWrapping;
       texture.wrapT = THREE.RepeatWrapping;
-      texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      texture.encoding = THREE.sRGBEncoding;
+      texture.anisotropy = Math.min(8, maxTextureAnisotropy);
+      texture.colorSpace = THREE.SRGBColorSpace;
       return texture;
     }
     const groundDetailTexture = createTerrainDetailTexture();
@@ -7409,14 +7585,14 @@
         texture.wrapS = THREE.RepeatWrapping;
         texture.wrapT = THREE.RepeatWrapping;
         texture.repeat.set(repeat, repeat);
-        texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        texture.anisotropy = Math.min(8, maxTextureAnisotropy);
       };
       const diffuseUrl = new URL('./assets/textures/grass-ground-diffuse-1k.jpg', document.baseURI).href;
       textureLoader.load(
         diffuseUrl,
         (texture) => {
           configureTexture(texture);
-          texture.encoding = THREE.sRGBEncoding;
+          texture.colorSpace = THREE.SRGBColorSpace;
           landGroundMaterial.map = texture;
           gameIslandGrassMaterial.map = texture;
           landGroundMaterial.needsUpdate = true;
@@ -8024,7 +8200,7 @@
       context.putImageData(imageData, 0, 0);
 
       const desaturatedTexture = new THREE.CanvasTexture(canvas);
-      desaturatedTexture.encoding = texture.encoding;
+      desaturatedTexture.colorSpace = texture.colorSpace;
       desaturatedTexture.wrapS = texture.wrapS;
       desaturatedTexture.wrapT = texture.wrapT;
       desaturatedTexture.repeat.copy(texture.repeat);
@@ -8035,7 +8211,7 @@
       desaturatedTexture.magFilter = texture.magFilter;
       desaturatedTexture.generateMipmaps = texture.generateMipmaps;
       desaturatedTexture.flipY = texture.flipY;
-      desaturatedTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      desaturatedTexture.anisotropy = Math.min(8, maxTextureAnisotropy);
       desaturatedTexture.needsUpdate = true;
       cityBuildingTextureCache.set(texture, desaturatedTexture);
       return desaturatedTexture;
@@ -8263,6 +8439,26 @@
       mainlandTerrainGeometry = terrainGeometry;
       mainlandTerrainSegments = terrainSegments;
       const positions = terrainGeometry.attributes.position;
+      const terrainCoordinates = new Float32Array(positions.count * 2);
+      for (let i = 0; i < positions.count; i++) {
+        terrainCoordinates[i * 2] = positions.getX(i) + landCenterX;
+        terrainCoordinates[i * 2 + 1] = positions.getZ(i);
+      }
+      const probeIndices = [];
+      const probeCoordinates = new Float32Array(32);
+      for (let row = 0; row < 4; row++) {
+        for (let column = 0; column < 4; column++) {
+          const index = Math.floor((row + 0.5) * (terrainSegments + 1) / 4) * (terrainSegments + 1)
+            + Math.floor((column + 0.5) * (terrainSegments + 1) / 4);
+          const probeIndex = probeIndices.length;
+          probeIndices.push(index);
+          probeCoordinates[probeIndex * 2] = terrainCoordinates[index * 2];
+          probeCoordinates[probeIndex * 2 + 1] = terrainCoordinates[index * 2 + 1];
+        }
+      }
+      const gpuProbePromise = window.TerrainWebGPU
+        ? window.TerrainWebGPU.computeLandHeights(probeCoordinates, landCenterX, landRadius)
+        : null;
       const colors = new Float32Array(positions.count * 3);
       const sand = new THREE.Color(0xd2b98b);
       const grass = new THREE.Color(0x5f8d49);
@@ -8297,6 +8493,35 @@
       terrain.position.x = landCenterX;
       terrain.receiveShadow = true;
       scene.add(terrain);
+      if (gpuProbePromise) {
+        gpuProbePromise.then(async (probeHeights) => {
+          if (!probeHeights) return;
+          const matchesReference = probeIndices.every((index, probeIndex) => {
+            const expected = sampleLandHeight(terrainCoordinates[index * 2], terrainCoordinates[index * 2 + 1]);
+            const actual = probeHeights[probeIndex] === -20 ? null : probeHeights[probeIndex];
+            return expected === null
+              ? actual === null
+              : actual !== null && Math.abs(actual - expected) <= 0.05;
+          });
+          if (!matchesReference) {
+            console.warn('WebGPU terrain heights differ from the CPU reference; keeping CPU terrain.');
+            return;
+          }
+          const gpuHeights = await window.TerrainWebGPU.computeLandHeights(terrainCoordinates, landCenterX, landRadius);
+          if (!gpuHeights) return;
+          for (let i = 0; i < positions.count; i++) {
+            const cpuHeight = positions.getY(i);
+            const gpuHeight = gpuHeights[i];
+            if (cpuHeight === -20 ? gpuHeight !== -20 : gpuHeight === -20 || Math.abs(gpuHeight - cpuHeight) > 0.05) {
+              console.warn('WebGPU terrain heights differ from the CPU reference; keeping CPU terrain.');
+              return;
+            }
+          }
+          for (let i = 0; i < positions.count; i++) positions.setY(i, gpuHeights[i]);
+          positions.needsUpdate = true;
+          terrainGeometry.computeVertexNormals();
+        });
+      }
 
       mainlandRoadPaths = [
         [[66, 0], [112, 0], [156, 12], [201, 0], [280, 0]],
@@ -9802,7 +10027,7 @@
 
       const dpr = renderer.getPixelRatio();
       sceneColorRT.setSize(Math.floor(window.innerWidth * dpr), Math.floor(window.innerHeight * dpr));
-      postBloomMat.uniforms.uResolution.value.set(window.innerWidth * dpr, window.innerHeight * dpr);
+      postBloomUniforms.uResolution.value.set(window.innerWidth * dpr, window.innerHeight * dpr);
       applyAdaptiveScale();
     });
 
@@ -9822,11 +10047,7 @@
     let nextLightningTime = 4.0;
 
     function scheduleNextFrame() {
-      if (document.hidden || !state.fpsUnlocked) {
-        requestAnimationFrame(animate);
-      } else {
-        setTimeout(() => animate(performance.now()), 0);
-      }
+      requestAnimationFrame(animate);
     }
 
     function animate(timestamp) {
@@ -9857,7 +10078,7 @@
 
       oceanUniforms.uTime.value = state.elapsedTime;
       skyUniforms.uTime.value = state.elapsedTime;
-      godRayMat.uniforms.uTime.value = state.elapsedTime;
+      godRayUniforms.uTime.value = state.elapsedTime;
       sailShaderUniforms.uTime.value = state.elapsedTime;
 
       frameCounter++;
@@ -9921,14 +10142,14 @@
       renderPlanarWaterReflection();
 
       // Ultra Photoreal Tier: Render through Optical Solar Glare & Bloom Post-Pass
-      if (QUALITY_TIERS[state.qualityTier].postBloom) {
+      if (QUALITY_TIERS[state.qualityTier].postBloom && !renderer.isWebGPURenderer) {
         const fxCfg = QUALITY_TIERS[state.qualityTier];
-        postBloomMat.uniforms.uTime.value = state.elapsedTime;
-        postBloomMat.uniforms.uFX.value = fxCfg.postFX;
+        postBloomUniforms.uTime.value = state.elapsedTime;
+        postBloomUniforms.uFX.value = fxCfg.postFX;
         const sunWorld = camera.position.clone().addScaledVector(sunDirection, 1000);
         const sunNdc = sunWorld.project(camera);
         const sunVisible = sunNdc.z < 1.0 && sunDirection.y > -0.05 ? 1.0 : 0.0;
-        postBloomMat.uniforms.uSunScreen.value.set(sunNdc.x * 0.5 + 0.5, sunNdc.y * 0.5 + 0.5, sunVisible);
+        postBloomUniforms.uSunScreen.value.set(sunNdc.x * 0.5 + 0.5, sunNdc.y * 0.5 + 0.5, sunVisible);
         renderer.setRenderTarget(sceneColorRT);
         renderer.clear();
         renderer.render(scene, camera);
@@ -9939,7 +10160,15 @@
       }
     }
 
-    window.onload = () => {
+    function getMainRoomServerUrl() {
+      const configuredUrl = new URLSearchParams(window.location.search).get('roomServer');
+      if (configuredUrl) return configuredUrl;
+      if (window.location.protocol === 'https:') return `wss://${window.location.host}/room`;
+      if (window.location.protocol === 'http:') return `ws://${window.location.host}/room`;
+      return '';
+    }
+
+    function bootGame() {
       // Boot in Low (Chromebook) quality tier for instant 60 FPS startup
       applyQualityTier('low', false);
       applyEnvironmentPreset('tradewinds');
@@ -9948,8 +10177,29 @@
       mountShipModel(tallShip.scene, tallShip.animations, 'Three-Masted Frigate', true);
       loadBundledCaravel();
       startVoyage();
+      const roomServerUrl = getMainRoomServerUrl();
+      if (roomServerUrl) {
+        try {
+          window.MultiplayerBridge.connectMainRoom({
+            url: roomServerUrl,
+            name: state.captainName,
+            color: state.captainColor,
+            appearance: state.captainAppearance,
+          });
+        } catch (error) {
+          window.MultiplayerBridge._status(error.message);
+        }
+      } else {
+        window.MultiplayerBridge._status('Serve this game over HTTP(S) to join the main room.');
+      }
       animate();
-    };
+    }
+
+    if (document.readyState === 'complete') {
+      bootGame();
+    } else {
+      window.addEventListener('load', bootGame, { once: true });
+    }
   </script>
 </body>
 </html>

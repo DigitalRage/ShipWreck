@@ -6,6 +6,7 @@
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun.services.mozilla.com:3478' },
   ];
+  const stateBacklogLimit = 64 * 1024;
 
   function cleanAppearance(value) {
     const result = {
@@ -61,8 +62,15 @@
     hostConnections: new Map(),
     guestConnection: null,
     latestState: { x: 0, y: 0, z: 0, heading: 0, vehicle: 'boat' },
+    stateSequence: 0,
     peerUpdateTimer: null,
     errorReason: null,
+    serverMode: false,
+    serverSocket: null,
+    serverSettings: null,
+    serverReconnectTimer: null,
+    serverReconnectDelay: 1000,
+    serverPeerStateSequences: new Map(),
 
     _emit(name, detail) {
       window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -77,6 +85,198 @@
         userId: this.userId,
         reason: reason || (this.active ? 'Connected to peers' : 'Ready for peer connection'),
       });
+    },
+
+    connectMainRoom(settings) {
+      if (this.serverMode || this.active || this.connecting) return;
+      const options = settings || {};
+      let url;
+      try {
+        url = new URL(options.url);
+      } catch (error) {
+        throw new Error('The main-room server URL is invalid.');
+      }
+      if (!['ws:', 'wss:'].includes(url.protocol)) {
+        throw new Error('The main-room server URL must start with ws:// or wss://.');
+      }
+      if (window.location.protocol === 'https:' && url.protocol !== 'wss:') {
+        throw new Error('HTTPS games require a secure wss:// main-room server URL.');
+      }
+      this.serverSettings = {
+        url: url.href,
+        name: options.name || this.name,
+        color: options.color || this.color,
+        appearance: cleanAppearance(options.appearance),
+      };
+      this.name = this.serverSettings.name;
+      this.color = /^#[0-9a-f]{6}$/i.test(this.serverSettings.color)
+        ? this.serverSettings.color
+        : '#38bdf8';
+      this.latestState.appearance = this.serverSettings.appearance;
+      this.serverMode = true;
+      this.serverReconnectDelay = 1000;
+      this._openMainRoomSocket();
+    },
+
+    _openMainRoomSocket() {
+      if (!this.serverMode || this.serverSocket) return;
+      if (typeof WebSocket !== 'function') {
+        this.serverMode = false;
+        this._status('This browser does not support WebSockets.');
+        return;
+      }
+      let socket;
+      try {
+        socket = new WebSocket(this.serverSettings.url);
+      } catch (error) {
+        this.serverMode = false;
+        this._status(`Could not open the main-room connection: ${error.message}`);
+        return;
+      }
+      this.serverSocket = socket;
+      this.connecting = true;
+      this._status('Connecting to the main room…');
+
+      socket.onopen = () => {
+        if (this.serverSocket !== socket) return;
+        this._sendMainRoomPacket({
+          type: 'join',
+          name: this.name,
+          color: this.color,
+          appearance: this.latestState.appearance,
+          state: this.latestState,
+        });
+      };
+      socket.onmessage = (event) => {
+        if (this.serverSocket !== socket) return;
+        let packet;
+        try {
+          packet = JSON.parse(event.data);
+        } catch (error) {
+          console.warn('Ignoring malformed main-room message:', error);
+          return;
+        }
+        this._handleMainRoomPacket(packet);
+      };
+      socket.onerror = () => {
+        if (this.serverSocket === socket) this._status('Main-room server is unavailable; retrying…');
+      };
+      socket.onclose = () => {
+        if (this.serverSocket !== socket) return;
+        this.serverSocket = null;
+        this.active = false;
+        this.connecting = this.serverMode;
+        this.userId = null;
+        this.peers.clear();
+        this.serverPeerStateSequences.clear();
+        this._emit('mp-peers-updated');
+        if (this.serverMode) {
+          this._status('Main-room connection lost; reconnecting…');
+          this._scheduleMainRoomReconnect();
+        } else {
+          this._status('Disconnected from the main room.');
+        }
+      };
+    },
+
+    _scheduleMainRoomReconnect() {
+      if (!this.serverMode || this.serverReconnectTimer !== null) return;
+      const delay = this.serverReconnectDelay;
+      this.serverReconnectDelay = Math.min(this.serverReconnectDelay * 2, 15000);
+      this.serverReconnectTimer = window.setTimeout(() => {
+        this.serverReconnectTimer = null;
+        this._openMainRoomSocket();
+      }, delay);
+    },
+
+    _sendMainRoomPacket(packet) {
+      const socket = this.serverSocket;
+      if (!socket || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > stateBacklogLimit) return false;
+      socket.send(JSON.stringify(packet));
+      return true;
+    },
+
+    _cleanMainRoomPlayer(player) {
+      if (!player || typeof player.id !== 'string') return null;
+      return {
+        id: player.id,
+        ...cleanState(player),
+        name: typeof player.name === 'string' ? player.name.slice(0, 22) : 'Captain',
+        color: /^#[0-9a-f]{6}$/i.test(player.color || '') ? player.color : '#38bdf8',
+      };
+    },
+
+    _handleMainRoomPacket(packet) {
+      if (!packet || typeof packet.type !== 'string') return;
+      if (packet.type === 'error') {
+        const message = typeof packet.message === 'string' ? packet.message : 'The main-room server rejected the connection.';
+        const socket = this.serverSocket;
+        this.serverSocket = null;
+        this.serverMode = false;
+        this.active = false;
+        this.connecting = false;
+        this.peers.clear();
+        this._emit('mp-peers-updated');
+        if (socket) socket.close();
+        this._status(message);
+        return;
+      }
+      if (packet.type === 'welcome') {
+        if (typeof packet.selfId !== 'string') return;
+        this.userId = packet.selfId;
+        this.roomId = 'main';
+        this.active = true;
+        this.connecting = false;
+        this.serverReconnectDelay = 1000;
+        this.serverPeerStateSequences.clear();
+        this.peers.clear();
+        (Array.isArray(packet.peers) ? packet.peers : []).forEach((peer) => {
+          const cleanPeer = this._cleanMainRoomPlayer(peer);
+          if (cleanPeer) this.peers.set(cleanPeer.id, cleanPeer);
+        });
+        this.chatMessages = (Array.isArray(packet.messages) ? packet.messages : [])
+          .filter((message) => message && typeof message.text === 'string' && message.text.trim())
+          .slice(-30)
+          .map((message) => ({
+            id: typeof message.id === 'string' ? message.id : '',
+            name: typeof message.name === 'string' ? message.name.slice(0, 22) : 'Captain',
+            color: /^#[0-9a-f]{6}$/i.test(message.color || '') ? message.color : '#38bdf8',
+            text: message.text.trim().slice(0, 140),
+          }));
+        this._emit('mp-peers-updated');
+        this._emit('mp-chat-updated');
+        this._status('In the main room.');
+      } else if (packet.type === 'peer_joined') {
+        const player = this._cleanMainRoomPlayer(packet.player);
+        if (!player) return;
+        this.peers.set(player.id, player);
+        this._emit('mp-peers-updated');
+      } else if (packet.type === 'peer_state') {
+        const player = this._cleanMainRoomPlayer(packet.player);
+        if (!player || !this._acceptStateSequence(this.serverPeerStateSequences, player.id, packet.sequence)) return;
+        this.peers.set(player.id, player);
+        this._schedulePeerUpdate();
+      } else if (packet.type === 'peer_left' && typeof packet.id === 'string') {
+        this.peers.delete(packet.id);
+        this.serverPeerStateSequences.delete(packet.id);
+        this._emit('mp-peers-updated');
+      } else if (packet.type === 'chat' && packet.message &&
+          typeof packet.message.text === 'string' && packet.message.text.trim()) {
+        this._receiveChat({
+          id: typeof packet.message.id === 'string' ? packet.message.id : '',
+          name: typeof packet.message.name === 'string' ? packet.message.name.slice(0, 22) : 'Captain',
+          color: /^#[0-9a-f]{6}$/i.test(packet.message.color || '') ? packet.message.color : '#38bdf8',
+          text: packet.message.text.trim().slice(0, 140),
+        });
+      } else if (packet.type === 'peer_action' && packet.player &&
+          typeof packet.player.id === 'string' &&
+          isAllowedGameAction(packet.player.action, packet.player.relay)) {
+        const player = this._cleanMainRoomPlayer(packet.player);
+        if (!player) return;
+        player.action = packet.player.action;
+        player.relay = packet.player.action === 'relay' ? packet.player.relay : undefined;
+        this._emit('mp-action', { player });
+      }
     },
 
     _schedulePeerUpdate() {
@@ -152,6 +352,7 @@
 
     async createInvite(settings) {
       const options = settings || {};
+      if (this.serverMode) throw new Error('Disconnect from the main room before creating a manual invite.');
       if (this.active && !this.isHost) throw new Error('Disconnect from the current room before hosting one.');
       if (this.isHost && this.hostConnections.size >= 15) throw new Error('This room is full (16 players maximum).');
       const pc = this._newConnection(options);
@@ -170,11 +371,12 @@
       }
 
       const peerId = makeId();
-      const context = { id: peerId, pc, channel: null, authenticated: false, state: {} };
+      const context = { id: peerId, pc, channel: null, stateChannel: null, authenticated: false, state: {}, lastStateSequence: 0 };
       this.hostConnections.set(peerId, context);
       this._watchHostConnection(context);
       const channel = pc.createDataChannel('saltwake', { ordered: true });
       this._attachHostChannel(context, channel);
+      this._attachHostChannel(context, pc.createDataChannel('saltwake-state', { ordered: false, maxRetransmits: 0 }));
       let iceGatheringComplete = true;
 
       try {
@@ -209,6 +411,7 @@
     async createAnswer(signalText, settings) {
       const signal = this._parseSignal(signalText, 'offer');
       const options = settings || {};
+      if (this.serverMode) throw new Error('Disconnect from the main room before joining a manual invite.');
       if (this.active || this.connecting) throw new Error('Disconnect from the current peer session first.');
       if (signal.passwordRequired && !options.password) throw new Error('This room requires a password.');
       const pc = this._newConnection(options);
@@ -224,6 +427,9 @@
       const context = {
         pc,
         channel: null,
+        stateChannel: null,
+        stateSequence: 0,
+        peerStateSequences: new Map(),
         hostId: signal.host,
         guestId: signal.id,
         password: this.password,
@@ -328,7 +534,9 @@
     },
 
     _attachHostChannel(context, channel) {
-      context.channel = channel;
+      const isStateChannel = channel.label === 'saltwake-state';
+      if (isStateChannel) context.stateChannel = channel;
+      else context.channel = channel;
       channel.onmessage = (event) => {
         let packet;
         try {
@@ -339,12 +547,21 @@
         }
         this._handleHostPacket(context, packet);
       };
-      channel.onclose = () => this._removeHostConnection(context);
+      channel.onclose = () => {
+        if (isStateChannel) {
+          if (context.stateChannel === channel) context.stateChannel = null;
+        } else {
+          this._removeHostConnection(context);
+        }
+      };
     },
 
     _attachGuestChannel(context, channel) {
-      context.channel = channel;
+      const isStateChannel = channel.label === 'saltwake-state';
+      if (isStateChannel) context.stateChannel = channel;
+      else context.channel = channel;
       channel.onopen = () => {
+        if (isStateChannel) return;
         this._send(channel, {
           type: 'join',
           password: context.password,
@@ -364,12 +581,34 @@
         this._handleGuestPacket(context, packet);
       };
       channel.onclose = () => {
-        if (this.guestConnection === context) this._leaveGuest(this.errorReason || 'Peer connection closed.');
+        if (isStateChannel) {
+          if (context.stateChannel === channel) context.stateChannel = null;
+        } else if (this.guestConnection === context) {
+          this._leaveGuest(this.errorReason || 'Peer connection closed.');
+        }
       };
     },
 
     _send(channel, packet) {
-      if (channel && channel.readyState === 'open') channel.send(JSON.stringify(packet));
+      if (channel && channel.readyState === 'open') {
+        channel.send(JSON.stringify(packet));
+        return true;
+      }
+      return false;
+    },
+
+    _sendState(channel, packet) {
+      if (!channel || channel.readyState !== 'open' || channel.bufferedAmount > stateBacklogLimit) return false;
+      channel.send(JSON.stringify(packet));
+      return true;
+    },
+
+    _acceptStateSequence(sequences, peerId, sequence) {
+      if (!Number.isSafeInteger(sequence) || sequence < 0) return true;
+      const previous = sequences.get(peerId);
+      if (previous !== undefined && sequence <= previous) return false;
+      sequences.set(peerId, sequence);
+      return true;
     },
 
     _localPlayer() {
@@ -413,10 +652,15 @@
       }
 
       if (packet.type === 'state') {
+        const sequence = Number.isSafeInteger(packet.sequence) && packet.sequence >= 0
+          ? packet.sequence
+          : context.lastStateSequence + 1;
+        if (sequence <= context.lastStateSequence) return;
+        context.lastStateSequence = sequence;
         context.state = cleanState(packet.state);
         const player = { id: context.id, ...context.state, name: context.name, color: context.color };
         this.peers.set(context.id, player);
-        this._broadcast({ type: 'peer_state', player }, context.id);
+        this._broadcastState({ type: 'peer_state', player, sequence: context.lastStateSequence }, context.id);
         this._schedulePeerUpdate();
       } else if (packet.type === 'chat') {
         this._deliverChat({
@@ -426,12 +670,17 @@
           text: typeof packet.text === 'string' ? packet.text.trim().slice(0, 140) : '',
         });
       } else if (packet.type === 'profile') {
+        const sequence = Number.isSafeInteger(packet.sequence) && packet.sequence >= 0
+          ? packet.sequence
+          : context.lastStateSequence + 1;
+        if (sequence <= context.lastStateSequence) return;
+        context.lastStateSequence = sequence;
         context.name = typeof packet.name === 'string' ? packet.name.slice(0, 22) : context.name;
         context.color = /^#[0-9a-f]{6}$/i.test(packet.color || '') ? packet.color : context.color;
         context.state.appearance = cleanAppearance(packet.appearance);
         const player = { id: context.id, ...context.state, name: context.name, color: context.color };
         this.peers.set(context.id, player);
-        this._broadcast({ type: 'peer_state', player }, context.id);
+        this._broadcastState({ type: 'peer_state', player, sequence }, context.id);
         this._schedulePeerUpdate();
       } else if (packet.type === 'action' && isAllowedGameAction(packet.action, packet.relay)) {
         const player = {
@@ -469,10 +718,12 @@
         this.peers.set(packet.player.id, packet.player);
         this._emit('mp-peers-updated');
       } else if (packet.type === 'peer_state' && packet.player && typeof packet.player.id === 'string') {
+        if (!this._acceptStateSequence(context.peerStateSequences, packet.player.id, packet.sequence)) return;
         this.peers.set(packet.player.id, packet.player);
         this._schedulePeerUpdate();
       } else if (packet.type === 'peer_left') {
         this.peers.delete(packet.id);
+        context.peerStateSequences.delete(packet.id);
         this._emit('mp-peers-updated');
       } else if (packet.type === 'chat' && packet.message) {
         this._receiveChat(packet.message);
@@ -492,8 +743,25 @@
     },
 
     _broadcast(packet, excludeId) {
+      const encoded = JSON.stringify(packet);
       this.hostConnections.forEach((context, id) => {
-        if (id !== excludeId && context.authenticated) this._send(context.channel, packet);
+        if (id !== excludeId && context.authenticated && context.channel && context.channel.readyState === 'open') {
+          context.channel.send(encoded);
+        }
+      });
+    },
+
+    _broadcastState(packet, excludeId) {
+      const encoded = JSON.stringify(packet);
+      this.hostConnections.forEach((context, id) => {
+        if (id === excludeId || !context.authenticated) return;
+        const stateChannel = context.stateChannel;
+        if (stateChannel && stateChannel.readyState === 'open') {
+          if (stateChannel.bufferedAmount <= stateBacklogLimit) stateChannel.send(encoded);
+        } else if (context.channel && context.channel.readyState === 'open' &&
+                   context.channel.bufferedAmount <= stateBacklogLimit) {
+          context.channel.send(encoded);
+        }
       });
     },
 
@@ -516,6 +784,7 @@
       this.connecting = false;
       this.userId = null;
       this.peers.clear();
+      context.peerStateSequences.clear();
       this._emit('mp-peers-updated');
       if (context.pc.connectionState !== 'closed') context.pc.close();
       this._status(reason || 'Disconnected from peer.');
@@ -523,19 +792,34 @@
 
     broadcastShipState(payload) {
       const state = cleanState(payload);
+      if (this.serverMode) {
+        this.latestState = state;
+        this.stateSequence++;
+        this._sendMainRoomPacket({ type: 'state', state, sequence: this.stateSequence });
+        return;
+      }
       if (this.isHost && this.active) {
         this.latestState = state;
         const player = this._localPlayer();
-        this._broadcast({ type: 'peer_state', player });
+        this.stateSequence++;
+        this._broadcastState({ type: 'peer_state', player, sequence: this.stateSequence });
       } else if (this.active && this.guestConnection) {
-        this._send(this.guestConnection.channel, { type: 'state', state });
+        const context = this.guestConnection;
+        context.stateSequence++;
+        const packet = { type: 'state', state, sequence: context.stateSequence };
+        const stateChannel = context.stateChannel;
+        if (!this._sendState(stateChannel, packet)) {
+          if (!stateChannel || stateChannel.readyState !== 'open') this._send(context.channel, packet);
+        }
       }
     },
 
     broadcastGameAction(action, relay) {
       if (!this.active || !isAllowedGameAction(action, relay)) return;
       const player = { ...this._localPlayer(), action, relay: action === 'relay' ? relay : undefined };
-      if (this.isHost) {
+      if (this.serverMode) {
+        this._sendMainRoomPacket({ type: 'action', action, relay });
+      } else if (this.isHost) {
         this._broadcast({ type: 'peer_action', player });
       } else if (this.guestConnection) {
         this._send(this.guestConnection.channel, { type: 'action', action, relay });
@@ -545,7 +829,9 @@
     sendChatMessage(captainName, color, text) {
       const cleanMessage = typeof text === 'string' ? text.trim().slice(0, 140) : '';
       if (!cleanMessage || !this.active) return;
-      if (this.isHost) {
+      if (this.serverMode) {
+        this._sendMainRoomPacket({ type: 'chat', text: cleanMessage });
+      } else if (this.isHost) {
         this._deliverChat({
           id: this.userId,
           name: this.name,
@@ -561,14 +847,26 @@
       this.name = typeof name === 'string' ? name.slice(0, 22) : this.name;
       this.color = /^#[0-9a-f]{6}$/i.test(color || '') ? color : this.color;
       this.latestState.appearance = cleanAppearance(appearance);
-      if (this.isHost && this.active) {
-        this._broadcast({ type: 'peer_state', player: this._localPlayer() });
+      if (this.serverMode) {
+        this._sendMainRoomPacket({
+          type: 'profile',
+          name: this.name,
+          color: this.color,
+          appearance: this.latestState.appearance,
+          sequence: ++this.stateSequence,
+        });
+      } else if (this.isHost && this.active) {
+        this.stateSequence++;
+        this._broadcastState({ type: 'peer_state', player: this._localPlayer(), sequence: this.stateSequence });
       } else if (this.active && this.guestConnection) {
+        const context = this.guestConnection;
+        context.stateSequence++;
         this._send(this.guestConnection.channel, {
           type: 'profile',
           name: this.name,
           color: this.color,
           appearance: this.latestState.appearance,
+          sequence: context.stateSequence,
         });
       }
     },
@@ -587,6 +885,18 @@
 
     leave() {
       this.errorReason = null;
+      this.serverMode = false;
+      this.serverSettings = null;
+      if (this.serverReconnectTimer !== null) {
+        window.clearTimeout(this.serverReconnectTimer);
+        this.serverReconnectTimer = null;
+      }
+      if (this.serverSocket) {
+        const socket = this.serverSocket;
+        this.serverSocket = null;
+        socket.close();
+      }
+      this.serverPeerStateSequences.clear();
       if (this.isHost) {
         const connections = Array.from(this.hostConnections.values());
         this.hostConnections.clear();
@@ -606,6 +916,7 @@
       this.roomId = null;
       this.password = '';
       this.peers.clear();
+      this.stateSequence = 0;
       this._emit('mp-peers-updated');
       this._status('Disconnected from peers.');
     },
